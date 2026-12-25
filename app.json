@@ -28,6 +28,11 @@
           "backgroundColor": "#e9b9b4"
         }
       ]
-    ]
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "Nar",
+      "backgroundColor": "#e9b9b4"
+    }
   }
 }

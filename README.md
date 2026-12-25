@@ -2,6 +2,8 @@
 
 A small garden behind a pane of glass, for your phone. Pomegranate and almond branches move in the wind, and the light changes from dawn to noon, rain and moon. *Nar* is the Azerbaijani word for pomegranate.
 
+**[Try it in your browser](https://babayev03.github.io/nar/)** (needs WebGPU; move the mouse to wipe the glass, use the arrow keys to change the light)
+
 ![The four lights: dawn, noon, rain and moon](docs/lights.jpg)
 
 There are no images and no 3D model files in the garden. Every petal, leaf and branch is grown in code, and shaders draw it live, at 60 frames per second on an iPhone 14 Pro.
@@ -20,9 +22,10 @@ It needs a development build, because Expo Go does not include WebGPU.
 ```bash
 npm install
 npx expo run:ios --device
+npm run web                  # in a browser with WebGPU
 ```
 
-Tested on an iPhone 14 Pro only. Android has not been tested yet; reports are welcome.
+Tested on an iPhone 14 Pro and in Chromium. Android has not been tested yet; reports are welcome.
 
 ## How it works
 

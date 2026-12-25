@@ -44,7 +44,7 @@ export function Line({ text, ink, active }: { text: string; ink: string; active:
 }
 
 const styles = StyleSheet.create({
-  word: { position: 'absolute', left: 0, right: -60, bottom: 0, fontFamily: 'Serif' },
-  line: { position: 'absolute', left: 0, right: 0, top: 14, fontFamily: 'SerifItalic', fontSize: 21, lineHeight: 29 },
+  word: { position: 'absolute', left: 0, right: -60, bottom: 0, fontFamily: 'NarSerif' },
+  line: { position: 'absolute', left: 0, right: 0, top: 14, fontFamily: 'NarSerifItalic', fontSize: 21, lineHeight: 29 },
 });
 export const lineStyle = styles.line;

@@ -3,13 +3,15 @@ struct U {
   size: vec4f,    // width, height, aspect, time
   eye: vec4f,     // x, y, distance from the pane, wind time
   wind: vec4f,    // strength, lean
-  lightX: vec4f, lightY: vec4f,
+  lightX: vec4f,  // direction, half size of the shadow map
+  lightY: vec4f,
   sun: vec4f, sunCol: vec4f, sky: vec4f, ground: vec4f, haze: vec4f,
   top: vec4f, mid: vec4f, low: vec4f, glow: vec4f, glowCol: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 
 const FAR = 4.0;
+const PHONE = 0.4615; // the aspect everything was drawn for
 fn hash(p: vec2f) -> f32 { let q = fract(p * vec2f(0.1031, 0.1130)); let r = q + dot(q, q.yx + 33.33); return fract((r.x + r.y) * r.x * 7.31); }
 fn hash2(p: vec2f) -> vec2f { return vec2f(hash(p), hash(p + 71.7)); }
 fn noise(p: vec2f) -> f32 {
@@ -64,7 +66,7 @@ fn pose(in: In) -> Posed {
 }
 fn toLight(p: vec3f) -> vec3f {
   let q = p - vec3f(0.0, 0.35, -0.9);
-  return vec3f(dot(q, u.lightX.xyz) / 1.75, dot(q, u.lightY.xyz) / 1.75, 0.5 - dot(q, u.sun.xyz) / 7.0);
+  return vec3f(dot(q, u.lightX.xyz) / u.lightX.w, dot(q, u.lightY.xyz) / u.lightX.w, 0.5 - dot(q, u.sun.xyz) / 7.0);
 }
 `;
 
@@ -86,7 +88,7 @@ struct V { @builtin(position) at: vec4f, @location(0) p: vec3f, @location(1) n: 
 fn lit(p: vec3f, n: vec3f) -> f32 {
   let l = toLight(p + n * 0.012); let uv = vec2f(l.x, -l.y) * 0.5 + 0.5; var s = 0.0;
   for (var i = 0; i < 8; i++) {
-    let a = f32(i) * 2.39996; let o = vec2f(cos(a), sin(a)) * sqrt(f32(i) + 0.5) * 3.4 / 1024.0;
+    let a = f32(i) * 2.39996; let o = vec2f(cos(a), sin(a)) * sqrt(f32(i) + 0.5) * 3.4 / 1024.0 * 1.75 / u.lightX.w;
     s += textureSampleCompareLevel(shade, cmp, uv + o, l.z - 0.004);
   }
   return s * 0.125;
@@ -246,10 +248,11 @@ fn water(p: vec2f, t: f32) -> Water {
   let drop = w.drop * rain;
   let clean = max(textureSampleLevel(wiped, smp, uv, 0.0).r, w.trail * rain * 0.8);
 
-  let c = fract(uv.x * RIBS) * 2.0 - 1.0;
+  let across = u.size.z / PHONE; let side = p.x / across;
+  let c = fract(uv.x * RIBS * across) * 2.0 - 1.0;
   let here = textureSampleLevel(blurred, smp, uv, 0.0); let d = min(here.a, 2.0);
-  var off = vec2f(c * (0.0005 + 0.0045 * smoothstep(0.0, 0.5, d)), 0.0) * (1.0 - 0.55 * clean);
-  off = mix(off, -w.n * vec2f(0.1, 0.05), drop);
+  var off = vec2f(c * (0.0005 + 0.0045 * smoothstep(0.0, 0.5, d)) / across, 0.0) * (1.0 - 0.55 * clean);
+  off = mix(off, -w.n * vec2f(0.1 / across, 0.05), drop);
   let q = clamp(uv + off, vec2f(0.001), vec2f(0.999));
 
   let near = textureSampleLevel(src, smp, mix(uv + off * 0.12, q, drop), 0.0); var far = textureSampleLevel(blurred, smp, q, 0.0);
@@ -260,7 +263,7 @@ fn water(p: vec2f, t: f32) -> Water {
   var col = mix(near.rgb, far.rgb, smoothstep(1.0, 5.0, blur));
 
   let cloud = fbm(p * 3.2 + 4.0);
-  var fog = u.haze.w * (0.1 + 0.95 * smoothstep(-0.12, -0.62, p.y + (cloud - 0.5) * 0.35) + 0.4 * smoothstep(0.3, 0.5, abs(p.x) + (cloud - 0.5) * 0.25));
+  var fog = u.haze.w * (0.1 + 0.95 * smoothstep(-0.12, -0.62, p.y + (cloud - 0.5) * 0.35) + 0.4 * smoothstep(0.3, 0.5, abs(side) + (cloud - 0.5) * 0.25));
   fog = clamp(fog * 1.35, 0.0, 0.9) * (1.0 - clean) * (1.0 - drop);
   col = mix(col, soft * 0.62 + u.haze.rgb * 0.38, fog);
   col = mix(col, soft, 0.1);
@@ -276,12 +279,12 @@ fn water(p: vec2f, t: f32) -> Water {
   }
 
   // Low light falling across the pane from where the sun stands.
-  let ray = p - vec2f(sign(u.sun.x) * 0.75, 1.25); let angle = atan2(ray.x, -ray.y);
+  let ray = p - vec2f(sign(u.sun.x) * (u.size.z + 0.29), 1.25); let angle = atan2(ray.x, -ray.y);
   let beam = smoothstep(0.35, 0.75, noise(vec2f(angle * 5.0 + u.size.w * 0.035, 2.0)) * 0.7 + noise(vec2f(angle * 13.0 - u.size.w * 0.05, 8.0)) * 0.3) * exp(-length(ray) * 0.75);
   // The beam changes sides with the sun, so it has to be dark at the moment the sun is in the middle.
   col += u.sunCol.rgb * u.sun.w * beam * 0.16 * smoothstep(0.02, 0.4, abs(u.sun.x)) * (1.0 - rain) * (0.4 + light);
 
-  col *= u.ground.w * (1.0 - 0.2 * smoothstep(0.55, 1.35, length(p * vec2f(1.25, 0.95))));
+  col *= u.ground.w * (1.0 - 0.2 * smoothstep(0.55, 1.35, length(vec2f(side, p.y) * vec2f(1.25, 0.95))));
   col = mix(vec3f(dot(col, vec3f(0.2126, 0.7152, 0.0722))), col, u.low.w);
   col = max(col, vec3f(0)); let peak = max(col.r, max(col.g, col.b));
   col = mix(col, vec3f(peak), 0.035 * smoothstep(0.7, 3.0, peak)) * 0.68;

@@ -101,7 +101,8 @@ class Grower {
   }
 }
 
-export function growGarden(seed = 7) {
+/** `wide` grows the same branches again on both sides, for screens that are wider than a phone. */
+export function growGarden(seed = 7, wide = false) {
   const g = new Grower();
   const R = random(seed);
   const span = (a: number, b: number) => a + (b - a) * R();
@@ -157,7 +158,10 @@ export function growGarden(seed = 7) {
 
   interface Bough { path: V3[]; kind: 'nar' | 'almond'; size: number; flowers: [t: number, side: number, reach: number][]; leaves: number; thick: number; detail: number; fruit?: number[]; buds?: number[] }
 
-  const bough = (b: Bough) => {
+  let aside = 0, flip = 1;
+  const bough = (planned: Bough) => {
+    // Farther branches need a bigger step to move by the same distance on the screen.
+    const b: Bough = { ...planned, path: planned.path.map(([x, y, z]): V3 => [x * flip + aside * (1 - z / 3.2), y, z]) };
     const ph = R() * 6.28, flexAt = (t: number) => t ** 1.6;
     const root = g.object([0, 0, 0], ph, ph, 0, 0, 0);
     g.tube(8, 40, (t) => { const p = bezier(b.path, t); return [p[0] + Math.sin(t * 17 + ph) * 0.008, p[1], p[2] + Math.cos(t * 13 + ph) * 0.008]; },
@@ -190,33 +194,39 @@ export function growGarden(seed = 7) {
   const along = (n: number, from: number, reach: number): [number, number, number][] =>
     Array.from({ length: n }, (_, i) => [from + (1 - from) * ((i + span(0, 0.5)) / Math.max(n - 0.5, 1)), i % 2 ? 1 : -1, reach * span(0.7, 1.4)]);
 
-  // Against the pane.
-  bough({ kind: 'nar', size: 0.215, detail: 16, thick: 0.02, leaves: 30, path: [[-0.8, 1.35, -0.46], [-0.42, 1.04, -0.32], [-0.06, 0.64, -0.25], [-0.25, 0.0, -0.21]],
-    flowers: [[0.34, 1, 0.1], [0.55, -1, 0.14], [0.72, 1, 0.13], [0.99, -0.5, 0.06]], buds: [0.47, 0.84] });
-  bough({ kind: 'almond', size: 0.15, detail: 13, thick: 0.015, leaves: 16, path: [[0.95, 1.3, -0.5], [0.52, 1.04, -0.26], [0.24, 0.72, -0.13], [0.33, 0.18, -0.11]],
-    flowers: along(8, 0.3, 0.085) });
-  bough({ kind: 'nar', size: 0.19, detail: 15, thick: 0.016, leaves: 12, path: [[1.05, 0.72, -0.5], [0.66, 0.42, -0.34], [0.46, 0.06, -0.25], [0.2, -0.2, -0.2]],
-    flowers: [[0.55, 1, 0.09], [0.98, -0.6, 0.06]], buds: [0.78] });
-  bough({ kind: 'almond', size: 0.125, detail: 12, thick: 0.012, leaves: 13, path: [[-1.05, 0.4, -0.5], [-0.72, 0.1, -0.3], [-0.56, -0.16, -0.17], [-0.3, -0.36, -0.12]],
-    flowers: along(5, 0.42, 0.07) });
-  // Just behind: already soft.
-  bough({ kind: 'nar', size: 0.21, detail: 8, thick: 0.02, leaves: 26, path: [[0.25, 1.7, -0.9], [0.1, 1.2, -0.72], [0.22, 0.7, -0.6], [0.04, 0.1, -0.52]], flowers: along(5, 0.36, 0.13), fruit: [0.74] });
-  bough({ kind: 'almond', size: 0.16, detail: 7, thick: 0.017, leaves: 12, path: [[-1.0, 1.7, -0.95], [-0.62, 1.2, -0.8], [-0.4, 0.7, -0.68], [-0.52, 0.1, -0.6]], flowers: along(8, 0.32, 0.12) });
-  bough({ kind: 'almond', size: 0.15, detail: 7, thick: 0.015, leaves: 10, path: [[1.2, 1.3, -0.85], [0.7, 0.95, -0.72], [0.52, 0.4, -0.62], [0.62, -0.25, -0.55]], flowers: along(7, 0.3, 0.12) });
-  // Far away: only colour is left.
-  bough({ kind: 'nar', size: 0.27, detail: 6, thick: 0.026, leaves: 30, path: [[1.5, 1.9, -2], [0.9, 1.3, -1.8], [0.55, 0.6, -1.55], [0.7, -0.35, -1.35]], flowers: along(6, 0.35, 0.18), fruit: [0.66] });
-  bough({ kind: 'almond', size: 0.22, detail: 6, thick: 0.022, leaves: 26, path: [[-0.3, 2.1, -2.2], [0.0, 1.5, -2], [-0.2, 0.8, -1.8], [0.06, -0.2, -1.6]], flowers: along(9, 0.34, 0.2) });
-  bough({ kind: 'nar', size: 0.25, detail: 6, thick: 0.024, leaves: 34, path: [[-1.5, 1.6, -1.8], [-0.95, 1.1, -1.6], [-0.62, 0.4, -1.45], [-0.66, -0.5, -1.3]], flowers: along(5, 0.35, 0.18) });
+  const hangAll = () => {
+    // Against the pane.
+    bough({ kind: 'nar', size: 0.215, detail: 16, thick: 0.02, leaves: 30, path: [[-0.8, 1.35, -0.46], [-0.42, 1.04, -0.32], [-0.06, 0.64, -0.25], [-0.25, 0.0, -0.21]],
+      flowers: [[0.34, 1, 0.1], [0.55, -1, 0.14], [0.72, 1, 0.13], [0.99, -0.5, 0.06]], buds: [0.47, 0.84] });
+    bough({ kind: 'almond', size: 0.15, detail: 13, thick: 0.015, leaves: 16, path: [[0.95, 1.3, -0.5], [0.52, 1.04, -0.26], [0.24, 0.72, -0.13], [0.33, 0.18, -0.11]],
+      flowers: along(8, 0.3, 0.085) });
+    bough({ kind: 'nar', size: 0.19, detail: 15, thick: 0.016, leaves: 12, path: [[1.05, 0.72, -0.5], [0.66, 0.42, -0.34], [0.46, 0.06, -0.25], [0.2, -0.2, -0.2]],
+      flowers: [[0.55, 1, 0.09], [0.98, -0.6, 0.06]], buds: [0.78] });
+    bough({ kind: 'almond', size: 0.125, detail: 12, thick: 0.012, leaves: 13, path: [[-1.05, 0.4, -0.5], [-0.72, 0.1, -0.3], [-0.56, -0.16, -0.17], [-0.3, -0.36, -0.12]],
+      flowers: along(5, 0.42, 0.07) });
+    // Just behind: already soft.
+    bough({ kind: 'nar', size: 0.21, detail: 8, thick: 0.02, leaves: 26, path: [[0.25, 1.7, -0.9], [0.1, 1.2, -0.72], [0.22, 0.7, -0.6], [0.04, 0.1, -0.52]], flowers: along(5, 0.36, 0.13), fruit: [0.74] });
+    bough({ kind: 'almond', size: 0.16, detail: 7, thick: 0.017, leaves: 12, path: [[-1.0, 1.7, -0.95], [-0.62, 1.2, -0.8], [-0.4, 0.7, -0.68], [-0.52, 0.1, -0.6]], flowers: along(8, 0.32, 0.12) });
+    bough({ kind: 'almond', size: 0.15, detail: 7, thick: 0.015, leaves: 10, path: [[1.2, 1.3, -0.85], [0.7, 0.95, -0.72], [0.52, 0.4, -0.62], [0.62, -0.25, -0.55]], flowers: along(7, 0.3, 0.12) });
+    // Far away: only colour is left.
+    bough({ kind: 'nar', size: 0.27, detail: 6, thick: 0.026, leaves: 30, path: [[1.5, 1.9, -2], [0.9, 1.3, -1.8], [0.55, 0.6, -1.55], [0.7, -0.35, -1.35]], flowers: along(6, 0.35, 0.18), fruit: [0.66] });
+    bough({ kind: 'almond', size: 0.22, detail: 6, thick: 0.022, leaves: 26, path: [[-0.3, 2.1, -2.2], [0.0, 1.5, -2], [-0.2, 0.8, -1.8], [0.06, -0.2, -1.6]], flowers: along(9, 0.34, 0.2) });
+    bough({ kind: 'nar', size: 0.25, detail: 6, thick: 0.024, leaves: 34, path: [[-1.5, 1.6, -1.8], [-0.95, 1.1, -1.6], [-0.62, 0.4, -1.45], [-0.66, -0.5, -1.3]], flowers: along(5, 0.35, 0.18) });
 
-  for (let i = 0; i < 16; i++) {
-    const z = i < 2 ? -span(0.05, 0.12) : -span(0.4, 1.5);
-    const obj = g.object([span(-0.55, 0.55) * (1 - z * 0.4), i / 16 + R() * 0.03, z], R() * 6.28, R() * 6.28, 1, 1, 0);
+  };
+  hangAll();
+  const parts = wide ? 3 : 1, reach = wide ? 1.75 : 0.55;
+  if (wide) for (const side of [-1, 1]) { aside = side * 1.22; flip = -1; hangAll(); }
+
+  for (let i = 0; i < 16 * parts; i++) {
+    const z = i < 2 * parts ? -span(0.05, 0.12) : -span(0.4, 1.5);
+    const obj = g.object([span(-reach, reach) * (1 - z * 0.4), i / (16 * parts) + R() * 0.03, z], R() * 6.28, R() * 6.28, 1, 1, 0);
     const s = petal({ len: 1, wid: 0.55, open: [1, 1.9], cup: 0.5, ruffle: 0.05, round: 0.2, notch: 0.05, seed: R() * 20 }, 0, -0.5, 0);
     g.sheet(8, 8, s, facing([0, 0, 0], [0, 1, 0], 0, span(0.05, 0.085)), i % 3 ? KIND.loose : KIND.almond, R(), obj, 0);
   }
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 26 * parts; i++) {
     const z = -span(0.12, 1.7);
-    const obj = g.object([span(-0.55, 0.55) * (1 - z * 0.35), span(-0.75, 0.8), z], R() * 6.28, R() * 6.28, 1, 2, 0);
+    const obj = g.object([span(-reach, reach) * (1 - z * 0.35), span(-0.75, 0.8), z], R() * 6.28, R() * 6.28, 1, 2, 0);
     g.turned(7, 5, (v) => [Math.sin(v * Math.PI), -Math.cos(v * Math.PI)], facing([0, 0, 0], [0, 1, 0], 0, span(0.019, 0.027)), KIND.light, R(), obj, 0);
   }
 

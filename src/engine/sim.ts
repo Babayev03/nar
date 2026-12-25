@@ -43,7 +43,8 @@ const KEYS = ['sun', 'sunCol', 'sky', 'ground', 'haze', 'top', 'mid', 'low', 'gl
 const flat = (m: Mood) => Float32Array.from(KEYS.flatMap((k) => m[k]));
 
 export const UNIFORM_FLOATS = 4 * (5 + KEYS.length);
-export const FOG_W = 96, FOG_H = 208;
+export const FOG_H = 208;
+export const fogWidth = (wide: boolean) => (wide ? 320 : 96);
 const CHANGE = 2.2; // seconds from one light to the next
 const FOG_BACK = 16; // seconds until a wiped place is foggy again
 
@@ -52,8 +53,9 @@ export class Sim {
   page = 0;
   /** size · eye · wind · light right · light up · the mood */
   readonly uniforms = new Float32Array(UNIFORM_FLOATS);
-  readonly wiped = new Uint8Array(FOG_W * FOG_H);
-  private clear = new Float32Array(FOG_W * FOG_H);
+  private readonly fogW: number;
+  readonly wiped: Uint8Array;
+  private clear: Float32Array;
   private from = flat(MOODS[0]);
   private now = flat(MOODS[0]);
   private to = flat(MOODS[0]);
@@ -63,6 +65,12 @@ export class Sim {
   /** Wind that has not reached the branches yet. Given all at once, it would jerk them. */
   private gust = 0;
   private windTime = 0;
+
+  constructor(wide = false) {
+    this.fogW = fogWidth(wide);
+    this.wiped = new Uint8Array(this.fogW * FOG_H);
+    this.clear = new Float32Array(this.fogW * FOG_H);
+  }
 
   show(page: number, instantly = false) {
     const way = Math.sign(page - this.page) || 1;
@@ -75,6 +83,7 @@ export class Sim {
 
   /** Wipes the fog along a line. Points go from 0 to 1 across the screen. */
   wipe(x0: number, y0: number, x1: number, y1: number, aspect: number, radius = 0.036) {
+    const FOG_W = this.fogW;
     const steps = Math.max(1, Math.ceil(Math.hypot((x1 - x0) * aspect, y1 - y0) / (radius * 0.4)));
     const rx = (radius / aspect) * FOG_W, ry = radius * FOG_H;
     for (let s = 1; s <= steps; s++) {
@@ -117,7 +126,8 @@ export class Sim {
     const s = this.now, l = Math.hypot(s[0], s[1], s[2]);
     const L = [s[0] / l, s[1] / l, s[2] / l];
     const rl = Math.hypot(L[2], L[0]) || 1, r = [L[2] / rl, 0, -L[0] / rl];
-    u.set([...r, 0], 12);
+    // The shadow map has to reach the branches at the sides of a wide screen.
+    u.set([...r, Math.max(1.75, aspect + 0.7)], 12);
     u.set([L[1] * r[2], L[2] * r[0] - L[0] * r[2], -L[1] * r[0], 0], 16);
     u.set(s, 20);
     u.set(L, 20);

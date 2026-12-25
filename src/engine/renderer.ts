@@ -1,10 +1,9 @@
 import { growGarden, VERTEX_FLOATS } from './garden.ts';
 import { backdrop, defocus, garden, pane, settle, shadow, shrink, widen } from './shaders.ts';
-import { FOG_H, FOG_W, UNIFORM_FLOATS, type Sim } from './sim.ts';
+import { FOG_H, fogWidth, UNIFORM_FLOATS, type Sim } from './sim.ts';
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const DEPTH: GPUTextureFormat = 'depth32float';
-const SHADOW = 1024;
 const SOFT = 4;
 
 // Spelled out because GPUShaderStage and friends are not global on every platform.
@@ -18,8 +17,8 @@ interface Targets {
   defocus: GPUBindGroup; settle: GPUBindGroup; down: GPUBindGroup[]; up: GPUBindGroup[]; pane: GPUBindGroup;
 }
 
-export async function createRenderer(device: GPUDevice, format: GPUTextureFormat) {
-  const mesh = growGarden();
+export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, wide = false) {
+  const mesh = growGarden(7, wide), SHADOW = wide ? 2048 : 1024, FOG_W = fogWidth(wide);
   const filled = (data: Float32Array | Uint32Array, usage: number) => {
     const b = device.createBuffer({ size: data.byteLength, usage: usage | COPY_DST });
     device.queue.writeBuffer(b, 0, data as Float32Array<ArrayBuffer>);

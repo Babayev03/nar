@@ -19,7 +19,7 @@ const gpu = create([]);
 const device = await (await gpu.requestAdapter())!.requestDevice();
 let failed = false;
 device.addEventListener('uncapturederror', (e: any) => { failed = true; console.error(e.error.message.slice(0, 2500)); });
-const renderer = await createRenderer(device, 'rgba8unorm');
+const renderer = await createRenderer(device, 'rgba8unorm', w / h > 0.8);
 console.log('triangles', renderer.triangles);
 
 const target = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: 16 | 1 });
@@ -27,7 +27,7 @@ const row = Math.ceil((w * 4) / 256) * 256;
 const buf = device.createBuffer({ size: row * h, usage: 1 | 8 });
 
 for (const page of opt('pages', '0,1,2,3').split(',').map(Number)) {
-  const sim = new Sim();
+  const sim = new Sim(w / h > 0.8);
   sim.show(page, true);
   for (const until of times) {
     while (sim.time < until) {

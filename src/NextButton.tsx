@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 import Animated, { Easing, interpolateColor, useAnimatedProps, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Path } from 'react-native-svg';
 import { scheduleOnUI } from 'react-native-worklets';
 import { between, NEXT_ICONS, outline, type Icon } from './icons.ts';
 
+// In a browser react-native-svg ignores animated colours, so the icon takes the text colour of the box around it.
+const WEB = Platform.OS === 'web';
 const MORPH = 620; // ms
 const SIZE = 58;
 const SOFT = { stiffness: 320, damping: 26, mass: 1 };
@@ -16,7 +18,7 @@ type Look = { icon: Icon; color: string };
 function Stroke({ look, i }: { look: SharedValue<Look>; i: number }) {
   const props = useAnimatedProps(() => {
     const [a, b, seen] = look.value.icon.strokes[i];
-    return { d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, opacity: seen ** 3, stroke: look.value.color };
+    return { d: `M${a[0]} ${a[1]}L${b[0]} ${b[1]}`, opacity: seen ** 3, ...(WEB ? {} : { stroke: look.value.color }) };
   });
   return <AnimatedPath animatedProps={props} />;
 }
@@ -45,15 +47,15 @@ export function NextButton({ page, ink, label, onPress }: { page: number; ink: s
     });
   }, [page]);
 
-  const press = useAnimatedStyle(() => ({ width: SIZE, height: SIZE, transform: [{ scale: scale.value }] }));
-  const ring = useAnimatedProps(() => ({ stroke: look.value.color }));
-  const body = useAnimatedProps(() => ({ d: outline(look.value.icon), stroke: look.value.color }));
+  const press = useAnimatedStyle(() => ({ width: SIZE, height: SIZE, transform: [{ scale: scale.value }], ...(WEB ? { color: look.value.color } : {}) }));
+  const ring = useAnimatedProps(() => ({ ...(WEB ? {} : { stroke: look.value.color }) }));
+  const body = useAnimatedProps(() => ({ d: outline(look.value.icon), ...(WEB ? {} : { stroke: look.value.color }) }));
 
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} hitSlop={10} onPress={onPress}
       onPressIn={() => { scale.value = withSpring(0.88, SOFT); }} onPressOut={() => { scale.value = withSpring(1, SOFT); }}>
       <Animated.View style={press}>
-        <Svg width={SIZE} height={SIZE} viewBox="0 0 58 58" fill="none" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+        <Svg width={SIZE} height={SIZE} viewBox="0 0 58 58" fill="none" stroke={WEB ? 'currentColor' : undefined} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
           <AnimatedCircle cx={29} cy={29} r={28} strokeWidth={1.2} animatedProps={ring} />
           <AnimatedPath animatedProps={body} />
           {NEXT_ICONS[0].strokes.map((_, i) => <Stroke key={i} look={look} i={i} />)}
