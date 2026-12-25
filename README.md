@@ -25,7 +25,7 @@ npx expo run:ios --device
 npm run web                  # in a browser with WebGPU
 ```
 
-Tested on an iPhone 14 Pro and in Chromium. Android has not been tested yet; reports are welcome.
+Tested on an iPhone 14 Pro, in Safari and in Chromium. Android has not been tested yet; reports are welcome.
 
 ## How it works
 

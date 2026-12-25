@@ -1,10 +1,12 @@
 import { growGarden, VERTEX_FLOATS } from './garden.ts';
-import { backdrop, defocus, garden, pane, settle, shadow, shrink, widen } from './shaders.ts';
+import { backdrop, copy, defocus, edges as smoothEdges, garden, pane, settle, shadow, shrink, widen } from './shaders.ts';
 import { FOG_H, fogWidth, UNIFORM_FLOATS, type Sim } from './sim.ts';
 
 const HDR: GPUTextureFormat = 'rgba16float';
 const DEPTH: GPUTextureFormat = 'depth32float';
+const PLAIN: GPUTextureFormat = 'rgba8unorm';
 const SOFT = 4;
+const BIG = 2.5e6; // pixels. Above this the blur is made from a copy of half the size: it holds no fine detail, and reading the big picture is slow.
 
 // Spelled out because GPUShaderStage and friends are not global on every platform.
 const VERTEX = 1, FRAGMENT = 2;
@@ -13,11 +15,12 @@ const COPY_DST = 8, INDEX = 16, VERTICES = 32, UNIFORM = 64, STORAGE = 128;
 
 interface Targets {
   size: string; all: GPUTexture[];
-  msaa: GPUTextureView; depth: GPUTextureView; scene: GPUTextureView; rough: GPUTextureView; blurred: GPUTextureView; soft: GPUTextureView[];
-  defocus: GPUBindGroup; settle: GPUBindGroup; down: GPUBindGroup[]; up: GPUBindGroup[]; pane: GPUBindGroup;
+  msaa?: GPUTextureView; depth: GPUTextureView; scene: GPUTextureView; small?: GPUTextureView; copy?: GPUBindGroup; rough: GPUTextureView; blurred: GPUTextureView; soft: GPUTextureView[];
+  defocus: GPUBindGroup; settle: GPUBindGroup; down: GPUBindGroup[]; up: GPUBindGroup[]; pane: GPUBindGroup; plain?: GPUTextureView; edges?: GPUBindGroup;
 }
 
-export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, wide = false) {
+/** With 4 samples the chip smooths the edges while it draws, with 1 an extra step does it afterwards. */
+export async function createRenderer(device: GPUDevice, format: GPUTextureFormat, wide = false, samples: 1 | 4 = 4) {
   const mesh = growGarden(7, wide), SHADOW = wide ? 2048 : 1024, FOG_W = fogWidth(wide);
   const filled = (data: Float32Array | Uint32Array, usage: number) => {
     const b = device.createBuffer({ size: data.byteLength, usage: usage | COPY_DST });
@@ -60,17 +63,17 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
   const mix: GPUBlendState = { color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' }, alpha: { srcFactor: 'zero', dstFactor: 'one' } };
   const mShadow = device.createShaderModule({ code: shadow }), mGarden = device.createShaderModule({ code: garden }), mBack = device.createShaderModule({ code: backdrop });
 
-  const [shadowP, gardenP, backP, defocusP, settleP, shrinkP, widenP, paneP] = await Promise.all([
+  const [shadowP, gardenP, backP, defocusP, settleP, shrinkP, widenP, paneP, edgesP, copyP] = await Promise.all([
     device.createRenderPipelineAsync({ layout: layoutOf(L.shadow), vertex: { module: mShadow, entryPoint: 'vs', buffers }, depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less', depthBias: 2, depthBiasSlopeScale: 2 } }),
     device.createRenderPipelineAsync({
       layout: layoutOf(L.garden), vertex: { module: mGarden, entryPoint: 'vs', buffers }, fragment: { module: mGarden, entryPoint: 'fs', targets: [{ format: HDR }] },
-      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' }, multisample: { count: 4 },
+      depthStencil: { format: DEPTH, depthWriteEnabled: true, depthCompare: 'less' }, multisample: { count: samples },
     }),
     device.createRenderPipelineAsync({
       layout: layoutOf(L.backdrop), vertex: { module: mBack, entryPoint: 'vs' }, fragment: { module: mBack, entryPoint: 'fs', targets: [{ format: HDR }] },
-      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' }, multisample: { count: 4 },
+      depthStencil: { format: DEPTH, depthWriteEnabled: false, depthCompare: 'less-equal' }, multisample: { count: samples },
     }),
-    screen(defocus, L.post, HDR), screen(settle, L.post, HDR), screen(shrink, L.post, HDR), screen(widen, L.post, HDR, mix), screen(pane, L.pane, format),
+    screen(defocus, L.post, HDR), screen(settle, L.post, HDR), screen(shrink, L.post, HDR), screen(widen, L.post, HDR, mix), screen(pane, L.pane, samples > 1 ? format : PLAIN), samples > 1 ? undefined : screen(smoothEdges, L.post, format), screen(copy, L.post, HDR),
   ]);
 
   const gShadow = bind(L.shadow, U, { buffer: objects });
@@ -88,13 +91,14 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       all.push(x);
       return x.createView();
     };
-    const scene = make(1), rough = make(2), blurred = make(2), soft = Array.from({ length: SOFT }, (_, i) => make(4 * 2 ** i));
+    const half = w * h > BIG ? 2 : 1, scene = make(1), small = half > 1 ? make(2) : undefined;
+    const rough = make(2 * half), blurred = make(2 * half), soft = Array.from({ length: SOFT }, (_, i) => make(4 * half * 2 ** i)), plain = samples > 1 ? undefined : make(1, PLAIN);
     t = {
-      size, all, msaa: make(1, HDR, 4), depth: make(1, DEPTH, 4), scene, rough, blurred, soft,
-      defocus: bind(L.post, U, samp, scene), settle: bind(L.post, U, samp, rough),
+      size, all, msaa: samples > 1 ? make(1, HDR, samples) : undefined, depth: make(1, DEPTH, samples), scene, small, copy: small && bind(L.post, U, samp, scene), rough, blurred, soft,
+      defocus: bind(L.post, U, samp, small ?? scene), settle: bind(L.post, U, samp, rough),
       down: soft.map((_, i) => bind(L.post, U, samp, i ? soft[i - 1] : blurred)),
       up: soft.slice(1).map((s) => bind(L.post, U, samp, s)),
-      pane: bind(L.pane, U, samp, scene, blurred, soft[0], wiped.createView()),
+      pane: bind(L.pane, U, samp, scene, blurred, soft[0], wiped.createView()), plain, edges: plain && bind(L.post, U, samp, plain),
     };
     return t;
   };
@@ -121,18 +125,20 @@ export async function createRenderer(device: GPUDevice, format: GPUTextureFormat
       s.end();
 
       const p = enc.beginRenderPass({
-        colorAttachments: [{ view: r.msaa, resolveTarget: r.scene, loadOp: 'clear', storeOp: 'discard' }],
+        colorAttachments: [r.msaa ? { view: r.msaa, resolveTarget: r.scene, loadOp: 'clear', storeOp: 'discard' } : { view: r.scene, loadOp: 'clear', storeOp: 'store' }],
         depthStencilAttachment: { view: r.depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' },
       });
       plants(p, gardenP, gGarden);
       p.setPipeline(backP); p.setBindGroup(0, gBack); p.draw(3);
       p.end();
 
+      if (r.small && r.copy) cover(r.small, copyP, r.copy);
       cover(r.rough, defocusP, r.defocus);
       cover(r.blurred, settleP, r.settle);
       r.soft.forEach((v, i) => cover(v, shrinkP, r.down[i]));
       for (let i = SOFT - 2; i >= 0; i--) cover(r.soft[i], widenP, r.up[i], 'load');
-      cover(target, paneP, r.pane);
+      cover(r.plain ?? target, paneP, r.pane);
+      if (edgesP && r.edges) cover(target, edgesP, r.edges);
       device.queue.submit([enc.finish()]);
     },
     destroy() { t?.all.forEach((x) => x.destroy()); device.destroy(); },

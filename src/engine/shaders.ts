@@ -167,6 +167,10 @@ const post = /* wgsl */ `
 @group(0) @binding(2) var src: texture_2d<f32>;
 `;
 
+export const copy = common + full + post + /* wgsl */ `
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f { return textureSampleLevel(src, smp, at.xy * 2.0 / vec2f(textureDimensions(src)), 0.0); }
+`;
+
 /** Each pixel gathers the neighbours whose own blur is wide enough to reach it, so near petals keep clean edges. */
 export const defocus = common + full + post + /* wgsl */ `
 const N = 56;
@@ -259,7 +263,8 @@ fn water(p: vec2f, t: f32) -> Water {
   // A rib must not pull a near flower over its far surroundings: that leaves torn strips beside it.
   far = mix(here, far, max(smoothstep(0.35, 0.85, far.a / max(here.a, 0.02)), drop));
   let soft = textureSampleLevel(wide, smp, q, 0.0).rgb;
-  let blur = blurOf(min(near.a, far.a + 0.05)) * u.size.y * (1.0 - 0.6 * clean);
+  // Counted in pixels of the blurred picture, which is smaller on big screens.
+  let blur = blurOf(min(near.a, far.a + 0.05)) * 2.0 * f32(textureDimensions(blurred).y) * (1.0 - 0.6 * clean);
   var col = mix(near.rgb, far.rgb, smoothstep(1.0, 5.0, blur));
 
   let cloud = fbm(p * 3.2 + 4.0);
@@ -290,5 +295,34 @@ fn water(p: vec2f, t: f32) -> Water {
   col = mix(col, vec3f(peak), 0.035 * smoothstep(0.7, 3.0, peak)) * 0.68;
   col = clamp((col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14), vec3f(0), vec3f(1));
   return vec4f(pow(col, vec3f(1.0 / 2.2)) + (hash(at.xy + fract(u.size.w) * 60.0) - 0.5) / 160.0, 1.0);
+}
+`;
+
+/** Smooths the steps along edges in the finished picture (after FXAA by Timothy Lottes). For browsers: there, four samples for every pixel cost three times more. */
+export const edges = common + full + post + /* wgsl */ `
+fn bright(uv: vec2f) -> f32 { return dot(textureSampleLevel(src, smp, uv, 0.0).rgb, vec3f(0.299, 0.587, 0.114)); }
+@fragment fn fs(@builtin(position) at: vec4f) -> @location(0) vec4f {
+  let px = 1.0 / vec2f(textureDimensions(src)); let uv = at.xy * px; let mid = textureSampleLevel(src, smp, uv, 0.0); let m = dot(mid.rgb, vec3f(0.299, 0.587, 0.114));
+  let n = bright(uv - vec2f(0.0, px.y)); let s = bright(uv + vec2f(0.0, px.y)); let w = bright(uv - vec2f(px.x, 0.0)); let e = bright(uv + vec2f(px.x, 0.0));
+  let most = max(m, max(max(n, s), max(w, e))); let range = most - min(m, min(min(n, s), min(w, e)));
+  if (range < max(0.028, most * 0.1)) { return mid; }
+  let nw = bright(uv - px); let se = bright(uv + px); let ne = bright(uv + vec2f(px.x, -px.y)); let sw = bright(uv + vec2f(-px.x, px.y));
+  let flat_ = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e) >= abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);
+  let a = select(w, n, flat_); let b = select(e, s, flat_); let first = abs(a - m) >= abs(b - m);
+  let over = select(vec2f(px.x, 0.0), vec2f(0.0, px.y), flat_) * select(1.0, -1.0, first); let along = select(vec2f(0.0, px.y), vec2f(px.x, 0.0), flat_);
+  let border = (select(b, a, first) + m) * 0.5; let steep = max(abs(a - m), abs(b - m)) * 0.25;
+
+  // Walk along the edge in both directions until it ends.
+  let from_ = uv + over * 0.5; var back = 0.0; var ahead = 0.0; var db = 0.0; var da = 0.0; var stopB = false; var stopA = false; var step_ = 1.0;
+  for (var i = 0; i < 9; i++) {
+    if (!stopB) { back += step_; db = bright(from_ - along * back) - border; stopB = abs(db) >= steep; }
+    if (!stopA) { ahead += step_; da = bright(from_ + along * ahead) - border; stopA = abs(da) >= steep; }
+    if (stopA && stopB) { break; }
+    if (i > 3) { step_ = f32(i - 2); }
+  }
+  let near = select(da, db, back < ahead); var shift = 0.0;
+  if ((near < 0.0) != (m < border)) { shift = 0.5 - min(back, ahead) / (back + ahead); }
+  let blur = clamp(abs((2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0 - m) / range, 0.0, 1.0); let soft = blur * blur * (3.0 - 2.0 * blur);
+  return textureSampleLevel(src, smp, uv + over * max(shift, soft * soft * 0.6), 0.0);
 }
 `;

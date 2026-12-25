@@ -19,7 +19,7 @@ const gpu = create([]);
 const device = await (await gpu.requestAdapter())!.requestDevice();
 let failed = false;
 device.addEventListener('uncapturederror', (e: any) => { failed = true; console.error(e.error.message.slice(0, 2500)); });
-const renderer = await createRenderer(device, 'rgba8unorm', w / h > 0.8);
+const renderer = await createRenderer(device, 'rgba8unorm', w / h > 0.8, argv.includes('--browser') ? 1 : 4);
 console.log('triangles', renderer.triangles);
 
 const target = device.createTexture({ size: [w, h], format: 'rgba8unorm', usage: 16 | 1 });
